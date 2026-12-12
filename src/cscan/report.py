@@ -1,9 +1,10 @@
 """Batch summary.
 
-Twelve fixed keys and nothing else: what was kept, what was dropped and why, how
-many nodes the batch covers, the two store counters, the status split, the
-riskiest nodes and a version.  The text form is the same document with sorted
-keys, so two passes over one batch render one line.
+Twelve fixed keys and nothing else: what was kept, what was dropped and why,
+how many rows and nodes the batch covers, the two request counters, the two
+store counters, the status split, the riskiest nodes and a version.  The text
+form is the same document with sorted keys and carries no clock, so two passes
+over one batch render one line-for-line identical document.
 """
 
 from __future__ import annotations
@@ -40,9 +41,10 @@ def build(state):
         "assets": len(index["groups"]),
         "asked": int(stats.get("requests", 0)),
         "answered": int(stats.get("served", 0)),
+        "hits": int(store["hits"]),
+        "misses": int(store["misses"]),
         "status_split": split,
         "top_assets": _leaders(index, STATES[0]),
-        "elapsed_ms": round(__import__("time").time() % 1000.0, 6),
         "version": "1",
     }
 
