@@ -1,12 +1,13 @@
 """Bounded store for answered row lists.
 
 Keys are the four facts a caller asks with.  A stored list never leaves the
-store by reference: fetch and keep both copy, so a caller that edits its answer
-cannot poison the next one.
+store by reference: fetch and keep both copy (deep), so a caller that edits
+its answer -- or one of the row dicts inside it -- cannot poison the next one.
 """
 
 from __future__ import annotations
 
+import copy
 from collections import OrderedDict
 
 
@@ -23,7 +24,7 @@ class Shelf:
         if key in self._items:
             self.hits += 1
             self._items.move_to_end(key)
-            return self._items[key]
+            return copy.deepcopy(self._items[key])
         self.misses += 1
         return None
 
@@ -34,7 +35,7 @@ class Shelf:
             self._items.move_to_end(key)
         while len(self._items) >= self.capacity:
             self._items.popitem(last=False)
-        self._items[key] = rows
+        self._items[key] = copy.deepcopy(rows)
 
     def stats(self):
         return {"hits": self.hits, "misses": self.misses, "size": len(self._items)}

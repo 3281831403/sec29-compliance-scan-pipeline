@@ -5,11 +5,14 @@ Screening is strict: exactly those four keys, the node shaped like the grammar,
 a known status, a floor inside the documented span and a cap inside its own.  A
 refused question is not a scan and moves nothing.
 
-Only lines of the named status count.  The findings column is how many controls
-a benchmark carries, the worst column is the largest risk among them, the
-permille column is the same count in thousandths of that node's lines of that
-status, benchmarks whose worst risk sits under the floor are dropped, and the
-rest come out by worst risk, then findings, then benchmark.
+Only lines of the named status count.  The findings column is how many
+controls the benchmark carries (its admitted lines for that node and status),
+the worst column is the largest risk among them, and the permille column is
+that count as the integer thousandth-share of all judged lines of that node and
+status.  Benchmarks whose worst risk sits under the floor are dropped, and the
+rest come out by worst risk, then findings, then benchmark; the cap is the
+head of that ordering, so a two-row answer is always the head two of a longer
+answer over the same question.
 """
 
 from __future__ import annotations
@@ -46,38 +49,55 @@ def valid(spec):
 
 
 def run(index, shelf, spec, meter=None):
-    """Assemble the rows for an already screened question."""
+    """Assemble the rows for an already screened question.
+
+    Work is billed at benchmark-block granularity against the packed ledger
+    cells; a shelf hit returns the stored copy without billing anything.
+    """
     meter = Meter() if meter is None else meter
     group = spec["asset"]
+    state = spec["status"]
     floor = spec["floor"]
     limit = spec["limit"]
-    key = (group, spec["status"], floor, limit)
+    key = (group, state, floor, limit)
     ready = shelf.fetch(key)
     if ready is not None:
         return ready
-    seen = {}
-    for record in index["records"]:
-        meter.charge(3)
-        if record["asset"] != group:
-            continue
-        cell = seen.setdefault(record["benchmark"], [0, 0])
-        cell[0] += 1
-        if record["risk"] > cell[1]:
-            cell[1] = record["risk"]
-    total = sum(cell[0] for cell in seen.values())
+
+    gslot = index["cells"].get(group)
+    gathered = []
+    total = 0
+    if gslot:
+        for sub, sslot in gslot.items():
+            block = sslot.get(state)
+            if block is None:
+                continue
+            meter.charge(1)
+            findings = 0
+            worst = 0
+            for entry in block.values():
+                count, peak = entry
+                findings += count
+                if peak > worst:
+                    worst = peak
+            total += findings
+            gathered.append((sub, findings, worst))
+
     rows = []
-    for sub, cell in seen.items():
-        meter.charge(1)
+    for sub, findings, worst in gathered:
+        if worst < floor:
+            continue
+        permille = 0 if total == 0 else findings * 1000 // total
         rows.append(
             {
                 "benchmark": sub,
-                "findings": cell[0],
-                "worst": cell[1],
-                "permille": 0 if total == 0 else cell[0] * 1000 // total,
+                "findings": findings,
+                "worst": worst,
+                "permille": permille,
             }
         )
-    rows.sort(key=lambda row: (-row["findings"],))
-    rows = rows[:limit]
-    rows = [row for row in rows if row["findings"] >= floor]
+    rows.sort(key=lambda row: (-row["worst"], -row["findings"], row["benchmark"]))
+    if limit is not None:
+        rows = rows[:limit]
     shelf.keep(key, rows)
     return rows

@@ -41,6 +41,9 @@ def read(lines, meter=None):
             refuse("weight")
             continue
         w = int(w_text)
+        if not 0 <= w <= 100:
+            refuse("weight")
+            continue
         if st not in STATES:
             refuse("state")
             continue

@@ -19,15 +19,15 @@ def build(records, meter=None):
     """Fold admitted lines into per group, per sub, per state tallies."""
     meter = Meter() if meter is None else meter
     cells = {}
+    totals = {}
     for record in records:
-        meter.charge(3)
+        meter.charge(1)
         group = record["asset"]
         sub = record["benchmark"]
         state = record["status"]
         tag = record["control"]
         weight = record["risk"]
-        if weight < 2:
-            continue
+
         gslot = cells.get(group)
         if gslot is None:
             meter.charge(1)
@@ -45,22 +45,18 @@ def build(records, meter=None):
             sslot[state] = block
         entry = block.get(tag)
         if entry is None:
-            meter.charge(2)
+            meter.charge(1)
             entry = [0, 0]
             block[tag] = entry
         entry[0] += 1
         if weight > entry[1]:
             entry[1] = weight
-    totals = {}
-    for group, gslot in cells.items():
-        meter.charge(1)
-        counts = {}
-        for sslot in gslot.values():
-            meter.charge(1)
-            for state, block in sslot.items():
-                meter.charge(1)
-                counts[state] = counts.get(state, 0) + (sum(e[0] for e in block.values()))
-        totals[group] = counts
+
+        group_totals = totals.get(group)
+        if group_totals is None:
+            group_totals = {}
+            totals[group] = group_totals
+        group_totals[state] = group_totals.get(state, 0) + 1
     return {
         "records": list(records),
         "by_id": {record["id"]: record for record in records},
@@ -71,7 +67,11 @@ def build(records, meter=None):
 
 
 def serialize(index, meter=None):
-    """Write a ledger out as bytes."""
+    """Write a ledger out as deterministic bytes.
+
+    The payload carries no wall clock: identical batches always encode to the
+    same bytes, so rewriting a ledger cell-for-cell reproduces the payload.
+    """
     meter = Meter() if meter is None else meter
     groups = index["groups"]
     subs = sorted({sub for gslot in index["cells"].values() for sub in gslot})
@@ -103,7 +103,6 @@ def serialize(index, meter=None):
         "s": subs,
         "t": tags,
         "r": rows,
-        "w": __import__("time").time_ns(),
     }
     return json.dumps(payload, indent=1, sort_keys=True).encode("utf-8")
 
